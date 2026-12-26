@@ -96,7 +96,16 @@ def read_listaiban(in_file, debug: int=0) -> tuple:
         if key in dct:
             return f"Duplicate: {key}, {[simple]}, had already: {dct[key]}", None
         dct[key] = simple
-    lista = [v for k, v in sorted(dct.items())]
+    lista = [
+        (
+            "IBAN Bank Identifier",
+            "Bank Identifier",
+            "Finance Agent Name",
+            "Kind of Agent",
+        )
+    ] + [
+        v for k, v in sorted(dct.items())
+    ]
     return "", lista
 
 

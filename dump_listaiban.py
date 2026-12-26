@@ -1,18 +1,20 @@
+#!/usr/bin/env python
 #-*- coding: utf-8 -*-
-# dump_listaiban.py  (c)2022  Henrique Moreira
 
-""" Dumps textual listaiban.xlsx
+""" Re-dumps tsv
+
+dump_listaiban.py  (c)2022, 2026  Henrique Moreira
 """
 
 # pylint: disable=missing-function-docstring
 
 import sys
-import unidecode
+import csv
+import unicodedata
 import openpyxl
-import filing.xcelent
 
 DEF_ENCODING = "ISO-8859-1"
-DEF_INPUT_XLSX = "bptables/tables-pt/listaiban.xlsx"
+DEF_INPUT = "bptables/tables-pt/agencias.tsv"
 DEF_OUTPUT = "sources/listaiban.tsv"
 
 
@@ -22,9 +24,9 @@ def main():
     if code is None:
         print(f"""Usage:
 
-{__file__} [options] xlsx-file
+{__file__} [options] tsv-input
 
-Use dot ('.') or {DEF_INPUT_XLSX}
+Use dot ('.') or {DEF_INPUT}
 
 Options:
 	-v	Verbose
@@ -46,17 +48,18 @@ def main_run(out, err, args):
     if len(param) > 1:
         return None
     in_file = param[0]
-    in_file = in_file if in_file != "." else DEF_INPUT_XLSX
+    in_file = DEF_INPUT if in_file == "." else in_file
     if verbose > 0:
         print(f"Reading {in_file}")
-    debug = verbose
-    astr, cont = read_listaiban(in_file, debug=debug)
-    if astr:
-        print("Uops:", astr)
-        err.write(str + "\n")
+    debug = verbose >= 1
+    msg, cont = read_listaiban(in_file, debug=debug)
+    if msg:
+        print("Uops:", msg)
+        print(msg, file=err)
         return 1
     output_texts(DEF_OUTPUT, cont)
     return 0
+
 
 def output_texts(outname, cont:list):
     """ Output content to TSV file (text) output.
@@ -64,61 +67,61 @@ def output_texts(outname, cont:list):
     #enc = "utf-8"
     enc = DEF_ENCODING
     with open(outname, "w", encoding=enc) as fdout:
-        for idx, line in cont:
-            assert idx > 0
-            s_line = "\t".join(line)
-            #print(":::", idx, simple_ascii(line))
-            fdout.write(s_line + "\n")
+        for line in cont:
+            s_line = "\t".join(line) + "\n"
+            try:
+                fdout.write(s_line)
+            except UnicodeEncodeError:
+                print("Unable to write:", simple_ascii(line))
     return True
 
-def read_listaiban(in_file, debug:int=0) -> tuple:
+
+def read_listaiban(in_file, debug: int=0) -> tuple:
     """ Reads Libre xlsx file and returns message error.
     """
-    # pylint: disable=unnecessary-comprehension
-    cont = []
-    wbk = openpyxl.load_workbook(in_file)
-    libre = filing.xcelent.Xcel(wbk)
-    sheet = libre.get_sheet(1)
-    rows = [row for row in sheet.rows]
-    idx = -1
-    for idx, arow in enumerate(rows, 1):
-        line = [safe_string(elem.value) for elem in arow]
-        there = [0 if item is None else 1 for item in line]
+    with open(in_file, "r", encoding="utf-8", newline="") as file:
+        reader = csv.reader(file, delimiter="\t")
+        rows = list(reader)
+    dct = {}
+    for idx, item in enumerate(rows, 1):
+        simple = simple_ascii(item)
         if debug > 0:
-            print(idx, [simple_ascii(item) for item in line])
-        if sum(there) != 4:
-            break
-        skip = 0
-        for item in line:
-            if item is not None and "\n" in item:
-                skip = 1
-        if skip:
-            continue
-        bank = (idx, line)
-        cont.append(bank)
-    assert idx > 0
-    if idx < 178:
-        return "Input is too short", None
-    return "", cont
+            print("Debug:", idx, simple)
+        id1, id2, name_a, name_b = item
+        if not id1.isdigit():
+            if idx == 1:
+                continue
+            return f"Invalido: {simple}", None
+        key = id2 + "." + id1
+        if key in dct:
+            return f"Duplicate: {key}, {[simple]}, had already: {dct[key]}", None
+        dct[key] = simple
+    lista = [v for k, v in sorted(dct.items())]
+    return "", lista
 
 
 def simple_ascii(astr, default="-"):
-    """ Returns string without accents
-    """
+    """Returns string without accents."""
     if astr is None:
         return default
     if isinstance(astr, (tuple, list)):
-        return [simple_ascii(elem, default) for elem in astr]
-    if isinstance(astr, str):
-        return unidecode.unidecode(astr)
-    return astr
+        return [
+            simple_ascii(elem, default) for elem in astr
+        ]
+    assert isinstance(astr, str), "simple_ascii()"
+    normalized = unicodedata.normalize("NFD", astr)
+    new = "".join(
+        c for c in normalized if unicodedata.category(c) != "Mn"
+    )
+    return safe_string(new)
+
 
 def safe_string(astr):
     if not isinstance(astr, str):
-        return astr
+        return str(astr)
     # Replace En-Dash (U2013)
     #	https://www.fileformat.info/info/unicode/char/2013/index.htm
-    return astr.replace("\u2013", "@")
+    return astr.replace("\u2013", "-")
 
 
 # Main script
